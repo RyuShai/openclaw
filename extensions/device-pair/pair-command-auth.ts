@@ -12,7 +12,7 @@ type PairingCommandAuthState = {
   approvalCallerScopes?: readonly string[];
 };
 
-const COMMAND_OWNER_PAIRING_SCOPES = ["operator.pairing"] as const;
+const COMMAND_OWNER_PAIRING_SCOPES = ["operator.admin"] as const;
 const PAIRING_SCOPE = "operator.pairing";
 const ADMIN_SCOPE = "operator.admin";
 const TALK_SECRETS_SCOPE = "operator.talk.secrets";
