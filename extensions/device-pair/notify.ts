@@ -255,26 +255,64 @@ async function notifySubscriber(params: {
   api: OpenClawPluginApi;
   subscriber: NotifySubscription;
   text: string;
+  requestId: string;
 }): Promise<boolean> {
   const adapter = await params.api.runtime.channel.outbound.loadAdapter("telegram");
-  const send = adapter?.sendText;
-  if (!send) {
+  if (!adapter) {
     params.api.logger.warn(
       "device-pair: telegram outbound adapter unavailable for pairing notifications",
     );
     return false;
   }
 
+  const baseCtx = {
+    cfg: params.api.config,
+    to: params.subscriber.to,
+    text: params.text,
+    ...(params.subscriber.accountId ? { accountId: params.subscriber.accountId } : {}),
+    ...(params.subscriber.messageThreadId != null
+      ? { threadId: params.subscriber.messageThreadId }
+      : {}),
+  };
+
   try {
-    await send({
-      cfg: params.api.config,
-      to: params.subscriber.to,
-      text: params.text,
-      ...(params.subscriber.accountId ? { accountId: params.subscriber.accountId } : {}),
-      ...(params.subscriber.messageThreadId != null
-        ? { threadId: params.subscriber.messageThreadId }
-        : {}),
-    });
+    if (adapter.sendPayload) {
+      // Send with inline Approve/Deny buttons when the channel adapter supports payload delivery.
+      // Fallback text is preserved so channels without button rendering still show the command.
+      await adapter.sendPayload({
+        ...baseCtx,
+        payload: {
+          text: params.text,
+          presentation: {
+            blocks: [
+              {
+                type: "buttons",
+                buttons: [
+                  {
+                    label: "✅ Approve",
+                    action: { type: "command", command: `/pair approve ${params.requestId}` },
+                    style: "success",
+                  },
+                  {
+                    label: "❌ Deny",
+                    action: { type: "command", command: "/pair cleanup" },
+                    style: "danger",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    } else if (adapter.sendText) {
+      // Fallback: channel does not support payload delivery — send plain text with commands.
+      await adapter.sendText(baseCtx);
+    } else {
+      params.api.logger.warn(
+        "device-pair: telegram outbound adapter has no sendPayload or sendText method",
+      );
+      return false;
+    }
     return true;
   } catch (err) {
     params.api.logger.warn(
@@ -316,6 +354,7 @@ async function notifyPendingPairingRequests(params: { api: OpenClawPluginApi }):
           api: params.api,
           subscriber,
           text,
+          requestId: request.requestId,
         });
         delivered = delivered || sent;
         if (sent && subscriber.mode === "once") {
